@@ -36,6 +36,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 		assert.Equal(t, "ecoflow", cfg.MetricPrefix)
 		assert.Equal(t, "2112", cfg.Port)
 		assert.Equal(t, 30*time.Second, cfg.Rest.Interval)
+		assert.Nil(t, cfg.Rest.DeviceFilter)
 		assert.False(t, cfg.ProtobufDebug)
 		assert.Empty(t, cfg.Devices, "devices are optional for the REST API")
 	})
@@ -108,6 +109,8 @@ func TestLoadConfigErrors(t *testing.T) {
 		want []string
 	}{
 		{"no credentials", map[string]string{}, []string{"no EcoFlow credentials"}},
+		{"REST filter without named devices", withVars(restVars, map[string]string{"ECOFLOW_REST_POLL_ALL_DEVICES": "false", "ECOFLOW_DEVICES": "SN1"}), []string{"ECOFLOW_REST_POLL_ALL_DEVICES=false", "ECOFLOW_DEVICES_PRETTY_NAMES"}},
+		{"invalid REST polling flag", withVars(restVars, map[string]string{"ECOFLOW_REST_POLL_ALL_DEVICES": "sometimes"}), []string{"ECOFLOW_REST_POLL_ALL_DEVICES must be true or false"}},
 		{"unknown type", withVars(restVars, map[string]string{"EXPORTER_TYPE": "soap"}), []string{"unknown EXPORTER_TYPE"}},
 		{"half of the rest credentials", map[string]string{"ECOFLOW_ACCESS_KEY": "a"}, []string{"ECOFLOW_SECRET_KEY"}},
 		{"mqtt without devices", map[string]string{"ECOFLOW_EMAIL": "e", "ECOFLOW_PASSWORD": "p"}, []string{"ECOFLOW_DEVICES"}},

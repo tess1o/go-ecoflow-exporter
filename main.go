@@ -149,6 +149,7 @@ func createExporter(cfg *Config, telemetry *Telemetry, handlers ...MetricHandler
 			ecoflow.WithHttpClient(&http.Client{Timeout: restRequestTimeout}))
 		return NewRestMetricsExporter(client, RestExporterConfig{
 			Interval:  cfg.Rest.Interval,
+			Filter:    cfg.Rest.DeviceFilter,
 			Devices:   cfg.Devices,
 			Telemetry: telemetry,
 		}, handlers...), nil

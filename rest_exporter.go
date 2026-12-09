@@ -24,6 +24,7 @@ type ecoflowRestClient interface {
 
 type RestExporterConfig struct {
 	Interval time.Duration
+	Filter   map[string]string // nil polls all devices
 	// Devices maps a serial number to its display name
 	Devices   map[string]string
 	Telemetry *Telemetry
@@ -34,6 +35,7 @@ type RestMetricsExporter struct {
 	interval  time.Duration
 	handlers  []MetricHandler
 	mapping   map[string]string
+	filter    map[string]string
 	telemetry *Telemetry
 
 	mu          sync.Mutex
@@ -47,6 +49,7 @@ func NewRestMetricsExporter(c ecoflowRestClient, cfg RestExporterConfig, handler
 		interval:  cfg.Interval,
 		handlers:  handlers,
 		mapping:   cfg.Devices,
+		filter:    cfg.Filter,
 		telemetry: cfg.Telemetry,
 	}
 }
@@ -69,7 +72,7 @@ func (e *RestMetricsExporter) Run(ctx context.Context) error {
 	}
 }
 
-// scrape fetches all devices linked to the account and passes their parameters to the handlers
+// scrape lists the account devices and passes the selected devices' parameters to the handlers
 func (e *RestMetricsExporter) scrape(ctx context.Context) {
 	slog.Info("Getting ecoflow devices")
 	listCtx, cancel := context.WithTimeout(ctx, restRequestTimeout)
@@ -90,6 +93,9 @@ func (e *RestMetricsExporter) scrape(ctx context.Context) {
 	sem := make(chan struct{}, restConcurrency)
 	var wg sync.WaitGroup
 	for i, dev := range devices.Devices {
+		if _, selected := e.filter[dev.SN]; e.filter != nil && !selected {
+			continue
+		}
 		wg.Go(func() {
 			select {
 			case sem <- struct{}{}:

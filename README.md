@@ -8,7 +8,7 @@ Data is read in one of two ways:
 - **MQTT** (recommended): the same real-time channel the EcoFlow app uses. Needs your EcoFlow app email and
   password, and the serial numbers of your devices.
 - **REST API**: EcoFlow's official developer API, polled every 30 seconds. Needs an access key and a secret
-  key (see [below](#getting-rest-api-keys)) and exports all devices linked to the account.
+  key (see [below](#getting-rest-api-keys)) and exports all devices linked to the account by default.
 
 ![Dashboard example](docs/images/dashboard_example.png)
 
@@ -39,6 +39,7 @@ All settings are environment variables. Only the credentials (and the devices fo
 | `ECOFLOW_EMAIL`, `ECOFLOW_PASSWORD` | | MQTT mode: EcoFlow app account |
 | `ECOFLOW_DEVICES` | | MQTT mode (required): device serial numbers, comma separated |
 | `ECOFLOW_ACCESS_KEY`, `ECOFLOW_SECRET_KEY` | | REST API mode: developer keys |
+| `ECOFLOW_REST_POLL_ALL_DEVICES` | `true` | REST only. By default, poll all account devices. Set to `false` to poll only serial numbers listed in `ECOFLOW_DEVICES_PRETTY_NAMES`, which must then contain at least one device. |
 | `ECOFLOW_DEVICES_PRETTY_NAMES` | | Names for the `device` label, JSON: `{"R33XXXXXXXXX":"My Delta 2"}`. Devices listed here don't need to be in `ECOFLOW_DEVICES` |
 | `EXPORTER_TYPE` | detected | `mqtt` or `rest`. When not set it follows the credentials; REST wins when both are set |
 | `METRIC_PREFIX` | `ecoflow` | Prefix of all metric names |
@@ -55,6 +56,11 @@ Secrets can also be read from files (Docker secrets): `ECOFLOW_PASSWORD_FILE`, `
 
 The exporter refuses to start when a value is invalid (for example `PROMETHEUS_PORT=abc`) and reports all
 problems at once, so a typo cannot silently fall back to a default.
+
+To select devices in Docker Compose, add `ECOFLOW_REST_POLL_ALL_DEVICES: "false"` under the exporter's
+`environment`. If you already list your devices in `ECOFLOW_DEVICES_PRETTY_NAMES`, that list is sufficient.
+The exporter still retrieves the account device list, then requests parameters only for matching serial numbers.
+Devices outside the selection produce no metrics, including `<prefix>_online`.
 
 ## Metrics
 

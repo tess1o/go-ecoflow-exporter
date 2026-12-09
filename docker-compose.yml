@@ -12,12 +12,15 @@ services:
       # --- MQTT mode (recommended): the email and password of your EcoFlow app account ---
       ECOFLOW_EMAIL: ""
       ECOFLOW_PASSWORD: ""
-      # serial numbers of the devices, separated by commas (required in MQTT mode)
+      # Serial numbers for MQTT subscriptions. Named devices can be listed below instead.
       ECOFLOW_DEVICES: ""
 
-      # --- REST API mode: keys from https://developer-eu.ecoflow.com (all linked devices are exported) ---
+      # --- REST API mode: keys from https://developer-eu.ecoflow.com ---
       # ECOFLOW_ACCESS_KEY: ""
       # ECOFLOW_SECRET_KEY: ""
+      # By default REST polls all account devices. To select devices, list their serial numbers
+      # in ECOFLOW_DEVICES_PRETTY_NAMES and uncomment the next line.
+      # ECOFLOW_REST_POLL_ALL_DEVICES: "false"
 
       # --- Optional, the values shown are the defaults ---
       # display names for the "device" label, JSON: {"SERIAL_NUMBER":"Name"}
