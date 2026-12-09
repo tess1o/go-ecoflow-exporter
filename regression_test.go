@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -171,9 +173,11 @@ func TestTelemetryIsExposed(t *testing.T) {
 }
 
 type fakeRestClient struct {
-	listErr error
-	devices []ecoflow.DeviceInfo
-	params  map[string]map[string]any
+	mu        sync.Mutex
+	requested []string
+	listErr   error
+	devices   []ecoflow.DeviceInfo
+	params    map[string]map[string]any
 }
 
 func (f *fakeRestClient) GetDeviceList(context.Context) (*ecoflow.DeviceListResponse, error) {
@@ -184,6 +188,9 @@ func (f *fakeRestClient) GetDeviceList(context.Context) (*ecoflow.DeviceListResp
 }
 
 func (f *fakeRestClient) GetDeviceAllParameters(_ context.Context, sn string) (map[string]any, error) {
+	f.mu.Lock()
+	f.requested = append(f.requested, sn)
+	f.mu.Unlock()
 	p, ok := f.params[sn]
 	if !ok {
 		return nil, fmt.Errorf("no params for %s", sn)
@@ -205,6 +212,57 @@ func TestRestExporterScrape(t *testing.T) {
 	defer handler.mu.Unlock()
 	assert.Equal(t, EcoflowDevice{SN: "A", Name: "Alpha", Online: 1}, handler.receivedDevice[0])
 	assert.Equal(t, EcoflowDevice{SN: "B", Name: "B", Online: 0}, handler.receivedDevice[1])
+}
+
+func TestRestPollAllDevices(t *testing.T) {
+	for _, tc := range []struct {
+		flag         string
+		wantRequests []string
+	}{
+		{"unset", []string{"DELTA", "PLUG", "RIVER"}},
+		{"true", []string{"DELTA", "PLUG", "RIVER"}},
+		{"false", []string{"DELTA"}},
+	} {
+		t.Run(tc.flag, func(t *testing.T) {
+			vars := withVars(restVars, map[string]string{
+				"ECOFLOW_DEVICES_PRETTY_NAMES": `{"DELTA":"My Delta"}`,
+				"ECOFLOW_DEVICES":              "DELTA,PLUG",
+			})
+			if tc.flag != "unset" {
+				vars["ECOFLOW_REST_POLL_ALL_DEVICES"] = tc.flag
+			}
+			cfg, err := LoadConfig(lookupFrom(vars))
+			require.NoError(t, err)
+			var log strings.Builder
+			slog.New(slog.NewTextHandler(&log, nil)).Info("Configuration", "config", cfg)
+			assert.Contains(t, log.String(), "DELTA=My Delta")
+			assert.Contains(t, log.String(), "PLUG=PLUG")
+			prom := newTestPrometheusExporter(t, &PrometheusConfig{Prefix: "ecoflow"})
+			exporter, err := createExporter(cfg, nil, prom)
+			require.NoError(t, err)
+			rest := exporter.(*RestMetricsExporter)
+			client := &fakeRestClient{
+				devices: []ecoflow.DeviceInfo{{SN: "RIVER", Online: 0}, {SN: "DELTA", Online: 1}, {SN: "PLUG", Online: 0}},
+				params:  map[string]map[string]any{"DELTA": {"soc": 90.0}},
+			}
+			rest.c = client
+			rest.scrape(t.Context())
+			assert.ElementsMatch(t, tc.wantRequests, client.requested)
+
+			response := httptest.NewRecorder()
+			prom.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+			require.Equal(t, http.StatusOK, response.Code)
+			body := response.Body.String()
+			assert.Contains(t, body, `ecoflow_soc{device="My Delta",serial_number="DELTA"} 90`)
+			if tc.flag != "false" {
+				assert.Contains(t, body, `ecoflow_online{device="PLUG",serial_number="PLUG"} 0`)
+				assert.Contains(t, body, `ecoflow_online{device="RIVER",serial_number="RIVER"} 0`)
+			} else {
+				assert.NotContains(t, body, `serial_number="PLUG"`)
+				assert.NotContains(t, body, `serial_number="RIVER"`)
+			}
+		})
+	}
 }
 
 func TestRestExporterReportsOfflineDeviceWithoutQuota(t *testing.T) {

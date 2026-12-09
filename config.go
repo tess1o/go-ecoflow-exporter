@@ -48,9 +48,10 @@ type Config struct {
 }
 
 type RestConfig struct {
-	AccessKey string
-	SecretKey string
-	Interval  time.Duration
+	AccessKey    string
+	SecretKey    string
+	Interval     time.Duration
+	DeviceFilter map[string]string // nil polls all devices
 }
 
 type MqttConfig struct {
@@ -88,10 +89,10 @@ func (e *env) str(key, def string) string {
 	return def
 }
 
-func (e *env) bool(key string) bool {
+func (e *env) bool(key string, def bool) bool {
 	val, ok := e.raw(key)
 	if !ok {
-		return false
+		return def
 	}
 	b, err := strconv.ParseBool(val)
 	if err != nil {
@@ -155,13 +156,14 @@ func LoadConfig(lookup func(string) (string, bool)) (*Config, error) {
 	cfg := &Config{
 		MetricPrefix:  e.str("METRIC_PREFIX", defaultMetricPrefix),
 		Port:          e.port("PROMETHEUS_PORT", defaultPort),
-		ProtobufDebug: e.bool("PROTOBUF_DEBUG"),
+		ProtobufDebug: e.bool("PROTOBUF_DEBUG", false),
 	}
 	if !metricPrefixPattern.MatchString(cfg.MetricPrefix) {
 		e.errs = append(e.errs, fmt.Errorf("METRIC_PREFIX must match %s, got %q", metricPrefixPattern, cfg.MetricPrefix))
 	}
 
-	devices, err := parseDeviceMapping(e.str("ECOFLOW_DEVICES_PRETTY_NAMES", ""), e.str("ECOFLOW_DEVICES", ""))
+	prettyNames := e.str("ECOFLOW_DEVICES_PRETTY_NAMES", "")
+	devices, err := parseDeviceMapping(prettyNames, e.str("ECOFLOW_DEVICES", ""))
 	if err != nil {
 		e.errs = append(e.errs, err)
 	}
@@ -178,6 +180,13 @@ func LoadConfig(lookup func(string) (string, bool)) (*Config, error) {
 	switch cfg.ExporterType {
 	case "rest":
 		rest.Interval = e.seconds("SCRAPING_INTERVAL", defaultRestIntervalSeconds)
+		if !e.bool("ECOFLOW_REST_POLL_ALL_DEVICES", true) && err == nil {
+			// The JSON was validated above. Only named devices participate in REST filtering.
+			rest.DeviceFilter, _ = parseDeviceMapping(prettyNames, "")
+			if len(rest.DeviceFilter) == 0 {
+				e.errs = append(e.errs, errors.New("ECOFLOW_REST_POLL_ALL_DEVICES=false requires at least one device in ECOFLOW_DEVICES_PRETTY_NAMES"))
+			}
+		}
 		cfg.Rest = rest
 		if rest.AccessKey == "" || rest.SecretKey == "" {
 			e.errs = append(e.errs, errAccessKeyMandatory)
